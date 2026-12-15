@@ -4,6 +4,10 @@
 
 ---
 
+## 未发布
+
+- MTL 模板仅用于创建网格材质，不再由 ZIP 资源表长期持有。用 128 个材质、每种一个着色变体的 OBJ/MTL 压缩包加载后，Chromium 垃圾回收后的新增 `MeshPhongMaterial` 实例由 256 个降至 128 个。这是材质实例数，不是整页内存或显存。运行 `node --test --test-name-pattern="MTL 模板" tests/viewer.test.mjs` 可复测。
+
 ## v1.2.0 — 2026-10-24
 
 - OBJLoader 在独立 Worker 中解析，使用 transfer list 转移输入和几何缓冲区；主线程重建 BufferGeometry，保留多材质分组、平滑状态、顶点颜色、线和点。
