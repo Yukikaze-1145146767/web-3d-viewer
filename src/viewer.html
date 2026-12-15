@@ -785,10 +785,8 @@
 
         function releaseResources(resources) {
             if (!resources) return;
-            for (const material of resources.materials) disposeMaterial(material);
             for (const texture of resources.textures) texture.dispose();
             revokeBlobUrls(resources.urls);
-            resources.materials.clear();
             resources.textures.clear();
             resources.decoded.clear();
         }
@@ -799,7 +797,7 @@
             const zip = await abortable(window.JSZip.loadAsync(data), signal);
             checkCancelled(signal);
             const files = new Map();
-            const resources = { urls: [], materials: new Set(), textures: new Set(), decoded: new Map(), pixels: 0 };
+            const resources = { urls: [], textures: new Set(), decoded: new Map(), pixels: 0 };
             let totalBytes = 0;
             const names = Object.keys(zip.files).filter(n => !zip.files[n].dir);
             if (names.length > 10000) throw new Error('ZIP 文件数量超过 10000');
@@ -921,7 +919,7 @@
                 obj = await parseObj(objBuffer, signal);
                 const mats = await loadMaterials(obj, objName, pending);
                 checkCancelled(signal);
-                applyMaterials(obj, mats, pending.resources);
+                applyMaterials(obj, mats);
                 setProgress(80);
                 const box = new THREE.Box3().setFromObject(obj);
                 if (box.isEmpty() || ![...box.min.toArray(), ...box.max.toArray()].every(Number.isFinite)) {
@@ -1058,7 +1056,6 @@
                     if (info.norm === undefined) delete info.norm;
                     if (info.map_d === undefined) delete info.map_d;
                     const material = creator.create(materialName);
-                    archive.resources.materials.add(material);
                     mats.set(materialName, material);
                 }
                 // 顺序解码避免大量图片同时占用临时内存；同源纹理只解码一次。
@@ -1096,7 +1093,8 @@
             invalidate();
         }
 
-        function applyMaterials(obj, mats, resources) {
+        // MTL 模板不参与渲染；网格持有实际材质，由 disposeModel 释放。
+        function applyMaterials(obj, mats) {
             const warned = new Set();
             const replaced = new Set();
             const variants = new Map();
@@ -1116,7 +1114,6 @@
                             const variant = material.clone();
                             variant.flatShading = old.flatShading;
                             variant.vertexColors = old.vertexColors;
-                            resources.materials.add(variant);
                             variants.set(key, variant);
                         }
                         replaced.add(old);
