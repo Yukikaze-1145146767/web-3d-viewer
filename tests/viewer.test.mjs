@@ -310,3 +310,32 @@ test('本地单 HTML 使用内嵌 Worker；保留线、点、顶点颜色和平�
     assert.equal(d.meshes[0].materials[0].flatShading, true);
     assert.equal(d.meshes[0].materials[0].vertexColors, true);
 });
+
+test('MTL 模板不随已加载的网格常驻', async t => {
+    const page = await open(t);
+    const cdp = await page.context().newCDPSession(page);
+    const { result: prototype } = await cdp.send('Runtime.evaluate', {
+        expression: "import('three').then(m => m.MeshPhongMaterial.prototype)", awaitPromise: true,
+    });
+    async function count() {
+        await cdp.send('HeapProfiler.collectGarbage');
+        const { objects } = await cdp.send('Runtime.queryObjects', { prototypeObjectId: prototype.objectId });
+        const { result } = await cdp.send('Runtime.callFunctionOn', {
+            objectId: objects.objectId, functionDeclaration: 'function () { return this.length }',
+        });
+        await cdp.send('Runtime.releaseObject', { objectId: objects.objectId });
+        return result.value;
+    }
+    const before = await count();
+    const names = Array.from({ length: 128 }, (_, i) => 'mat' + i);
+    const obj = 'mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\n'
+        + names.map(name => 'usemtl ' + name + '\nf 1 2 3\n').join('');
+    const mtl = names.map(name => 'newmtl ' + name + '\nKd 1 0 0\n').join('');
+    assert.match(await upload(page, { 'model.obj': obj, 'model.mtl': mtl }), /128 材质/);
+    await page.waitForFunction(() => !window.web3d.getDiagnostics().scheduled);
+    const { meshes } = await diagnostics(page);
+    assert.deepEqual(meshes[0].materials.map(m => m.name), names);
+    const retained = await count() - before;
+    t.diagnostic('Retained MeshPhongMaterial instances: ' + retained);
+    assert.equal(retained, names.length);
+});
