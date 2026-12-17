@@ -328,7 +328,8 @@
 
     <input type="file" id="zip-input" accept=".zip" />
 
-    <!-- Three.js 依赖源可用 ?cdn=jsdelivr|unpkg|npmmirror 切换；默认 jsDelivr -->
+    <script>__JSZIP_SOURCE__</script>
+    <!-- 默认使用内嵌依赖；仅显式指定 CDN 时注册 importmap。 -->
     <script>
         (function () {
             var SOURCES = {
@@ -337,8 +338,8 @@
                 npmmirror: 'https://registry.npmmirror.com/three/0.163.0/files/'
             };
             var ORDER = ['jsdelivr', 'unpkg', 'npmmirror'];
-            var q = new URLSearchParams(location.search).get('cdn');
-            var pick = SOURCES[q] ? q : ORDER[0];
+            var pick = new URLSearchParams(location.search).get('cdn');
+            if (!ORDER.includes(pick)) return;
             window.__CDN_KEY__ = pick;
             window.__CDN_ORDER__ = ORDER;
             document.write(
@@ -373,6 +374,11 @@
                 (err && err.message ? '错误：' + err.message : '');
             box.appendChild(title);
             box.appendChild(detail);
+            var offline = document.createElement('a');
+            offline.href = location.pathname;
+            offline.style.color = '#8ab4ff';
+            offline.textContent = '使用内嵌版本';
+            box.appendChild(offline);
             alts.forEach(function (k) {
                 var a = document.createElement('a');
                 a.href = location.pathname + '?cdn=' + k;
@@ -385,14 +391,20 @@
 
         const objWorkerSource = __OBJ_WORKER_SOURCE__;
         let THREE, OrbitControls, MTLLoader, TGALoader, DDSLoader;
-        try {
-            [THREE, { OrbitControls }, { MTLLoader }] = await Promise.all([
-                import('three'), import('three/addons/controls/OrbitControls.js'),
-                import('three/addons/loaders/MTLLoader.js'),
-            ]);
-        } catch (err) {
-            showFatalLoad(err);
-            throw err;
+        if (window.__CDN_KEY__) {
+            try {
+                [THREE, { OrbitControls }, { MTLLoader }] = await Promise.all([
+                    import('three'), import('three/addons/controls/OrbitControls.js'),
+                    import('three/addons/loaders/MTLLoader.js'),
+                ]);
+            } catch (err) {
+                showFatalLoad(err);
+                throw err;
+            }
+        } else {
+            __THREE_SOURCE__
+            THREE = embeddedThree;
+            ({ OrbitControls, MTLLoader, TGALoader, DDSLoader } = THREE);
         }
 
         // ============================================================
@@ -723,42 +735,6 @@
             }
         }
 
-        // ============================================================
-        //  动态加载 JSZip
-        // ============================================================
-        const JSZIP_CDNS = [
-            'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
-            'https://unpkg.com/jszip@3.10.1/dist/jszip.min.js',
-            'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
-        ];
-
-        function loadScriptFromAny(urls) {
-            return new Promise((resolve, reject) => {
-                const tryNext = (i) => {
-                    if (i >= urls.length) {
-                        reject(new Error('JSZip 加载失败：所有 CDN 均不可达'));
-                        return;
-                    }
-                    const script = document.createElement('script');
-                    script.src = urls[i];
-                    script.onload = () => resolve();
-                    script.onerror = () => {
-                        script.remove();
-                        tryNext(i + 1);
-                    };
-                    document.head.appendChild(script);
-                };
-                tryNext(0);
-            });
-        }
-
-        let jsZipReady;
-        function loadJSZip() {
-            if (window.JSZip) return Promise.resolve();
-            if (!jsZipReady) jsZipReady = loadScriptFromAny(JSZIP_CDNS).catch(error => { jsZipReady = null; throw error; });
-            return jsZipReady;
-        }
-
         const TEXTURE_EXT_RE = /\.(jpg|jpeg|png|bmp|webp|gif|tga|dds)$/;
 
         function normalizePath(path) {
@@ -794,7 +770,6 @@
         }
 
         async function unzipFile(file, signal) {
-            await abortable(loadJSZip(), signal);
             const data = await abortable(file.arrayBuffer(), signal);
             const zip = await abortable(window.JSZip.loadAsync(data), signal);
             checkCancelled(signal);
