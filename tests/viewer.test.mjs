@@ -29,21 +29,16 @@ after(async () => {
 });
 
 async function open(t, viewport = { width: 900, height: 700 }, url = base) {
-    const page = await browser.newPage({ viewport });
+    const page = await browser.newPage({ viewport, offline: url.startsWith('file:') });
     t.after(() => page.close());
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     t.after(() => assert.deepEqual(errors, []));
-    // 使用同版本官方依赖，隔离 CDN 网络波动；不替换加载器或渲染器。
-    await page.route('https://**/*', async route => {
-        const url = route.request().url();
-        const prefix = 'https://cdn.jsdelivr.net/npm/three@0.163.0/';
-        let file;
-        if (url.startsWith(prefix)) file = resolve(root, 'node_modules/three', url.slice(prefix.length));
-        else if (url.includes('jszip')) file = resolve(root, 'node_modules/jszip/dist/jszip.min.js');
-        else throw new Error(`Unexpected request: ${url}`);
-        await route.fulfill({ body: await readFile(file), contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' } });
+    const network = [];
+    page.context().on('request', request => {
+        if (/^https?:/.test(request.url()) && !request.isNavigationRequest()) network.push(request.url());
     });
+    t.after(() => assert.deepEqual(network, [], '查看器不应请求外部依赖'));
     await page.goto(url);
     await page.waitForFunction(() => !!window.web3d);
     return page;
@@ -310,3 +305,50 @@ test('本地单 HTML 使用内嵌 Worker；保留线、点、顶点颜色和平�
     assert.equal(d.meshes[0].materials[0].flatShading, true);
     assert.equal(d.meshes[0].materials[0].vertexColors, true);
 });
+
+function greenTga() {
+    // 4×4 true-color, BGR, 24 bpp.
+    const data = Buffer.alloc(18 + 16 * 3);
+    data[2] = 2;
+    data[12] = data[14] = 4;
+    data[16] = 24;
+    data.fill(Buffer.from([0, 255, 0]), 18);
+    return data;
+}
+
+function blueDds() {
+    // 4×4 DDS, uncompressed BGRA8 so the test does not require S3TC.
+    const data = Buffer.alloc(128 + 16 * 4);
+    data.write('DDS ');
+    const header = [124, 0x100f, 4, 4, 16];
+    header.forEach((value, i) => data.writeUInt32LE(value, 4 + 4 * i));
+    const format = [32, 0x41, 0, 32, 0xff0000, 0xff00, 0xff, 0xff000000, 0x1000];
+    format.forEach((value, i) => data.writeUInt32LE(value, 76 + 4 * i));
+    data.fill(Buffer.from([255, 0, 0, 255]), 128);
+    return data;
+}
+
+for (const [channel, ext] of ['png', 'tga', 'dds'].entries()) {
+    test(`断网双击 HTML：ZIP 中的 ${ext} 贴图实际出现在截图中心`, async t => {
+        const page = await open(t, undefined, pathToFileURL(resolve(root, 'index.html')).href);
+        const image = ext === 'png' ? await png(page) : ext === 'tga' ? greenTga() : blueDds();
+        const status = await upload(page, {
+            'model.obj': multi.replace('usemtl blue\n', ''),
+            'mats/model.mtl': 'newmtl red\nKd 1 1 1\nKs 0 0 0\nmap_Kd ../paint.' + ext,
+            ['paint.' + ext]: image,
+        });
+        assert.match(status, /1 材质 · 1 张贴图/);
+        const downloaded = page.waitForEvent('download');
+        await page.locator('#btn-shot').click();
+        const buffer = await readFile(await (await downloaded).path());
+        const rgb = await page.evaluate(async encoded => {
+            const bitmap = await createImageBitmap(await (await fetch('data:image/png;base64,' + encoded)).blob());
+            const ctx = document.createElement('canvas').getContext('2d');
+            ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+            bitmap.close();
+            return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        }, buffer.toString('base64'));
+        t.diagnostic(`${ext}: RGB ${rgb}`);
+        assert.ok(rgb[channel] > 100 && rgb[channel] > Math.max(...rgb.filter((_, i) => i !== channel)) + 60);
+    });
+}
