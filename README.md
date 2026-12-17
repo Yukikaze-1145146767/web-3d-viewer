@@ -18,7 +18,7 @@
 
 ## 使用
 
-1. 打开 `index.html`
+1. 下载并用浏览器打开 `index.html`；首次打开也可断网，无需本地服务器或其他文件
 2. 把模型资源打包成一个 ZIP
 3. 点击「打开 ZIP」，加载完成后即可查看
 
@@ -47,8 +47,8 @@ model.zip
 
 ## 技术栈
 
-- Three.js r163（ES Module，通过 importmap 从 jsDelivr 加载）
-- JSZip 3.10.1（cdnjs → unpkg → jsDelivr 依次回退）
+- Three.js r163（内嵌渲染器、轨道控制器和 OBJ / MTL / TGA / DDS 加载器）
+- JSZip 3.10.1（内嵌）
 - WebGL
 
 ## 限制
@@ -56,8 +56,6 @@ model.zip
 - 只针对 OBJ 工作流设计，不支持 glTF / GLB
 - 不支持骨骼动画与形变动画
 - 高面数模型受浏览器与设备性能限制
-- 需要联网：Three.js 与 JSZip 都走 CDN，国内网络下首次加载可能较慢
-- Three.js 默认从 jsDelivr 加载；若访问不了，在地址后加 `?cdn=unpkg` 或 `?cdn=npmmirror` 切换源（加载失败时页面也会给出可点的切换链接）
 - ZIP 上限 300 MiB、10000 个文件；实际读取资源单文件上限 128 MiB，总量上限 600 MiB，涵盖 OBJ、MTL 和贴图
 - 唯一纹理的基础像素总量上限 32 MiPixels；纹理任一维度不得超过设备 `maxTextureSize`。这些限制不能保证任意设备不会内存不足：图片解码、OBJ 解析和 GPU 分配仍可能产生额外峰值
 - OBJ 在 Worker 中解析，限制 300 万渲染顶点、10000 个对象、20000 个材质分组和 256 MiB 几何缓冲区。几何预算在官方解析器返回后检查，不能消除解析阶段的内存峰值；GPU 上传和场景重建仍可能短暂占用主线程
@@ -81,7 +79,7 @@ model.zip
 
 ## 浏览器要求
 
-支持 ES Module 与 importmap 的现代浏览器：
+支持 ES Module 的现代浏览器（可选的 CDN 模式还需支持 importmap）：
 
 - Chrome / Edge 94+
 - Firefox 108+
@@ -100,9 +98,11 @@ npm test
 npm run check:build
 ```
 
-默认使用本机 Edge。其他环境可安装 Playwright Chrome 并设置 `BROWSER_CHANNEL=chrome`。测试使用锁定版本的官方 Three.js、JSZip 包响应 CDN 请求，实际运行 WebGL、加载器和 ZIP 解压，不依赖外部 CDN 可用性。
+默认使用本机 Edge。其他环境可安装 Playwright Chrome 并设置 `BROWSER_CHANNEL=chrome`。本地文件测试在新的断网浏览器上下文中运行，不拦截或代答 CDN 请求；加载含 PNG、TGA、DDS（未压缩 BGRA8）的 ZIP，检查导出截图中心的实际颜色。
 
-`npm run build` 用 esbuild 把 Worker 及其官方依赖内嵌到根目录 `index.html`，并保留 Three.js 许可文本。请编辑 `src/` 中的源码并提交构建产物；`check:build` 检查产物是否与源码一致。内嵌 Worker 无需独立网络请求，本地 file:// 和静态托管均可使用。
+`npm run build` 将 Worker、`src/three.js` 导出的渲染依赖及 JSZip 连同许可文本内嵌到 `index.html`。请编辑 `src/` 中的源码并提交构建产物；`check:build` 检查产物是否与源码一致。
+
+默认无外部依赖请求，代价是 HTML 文件更大。对比调试时可加 `?cdn=jsdelivr`、`?cdn=unpkg` 或 `?cdn=npmmirror`，改从指定源加载主线程 Three.js 及其插件。移除参数即可恢复离线模式。
 
 浏览器控制台执行 `web3d.getDiagnostics()` 可读取 GPU 资源计数、绘制帧数、材质分组、纹理参数和相机信息；`workerRunning` 与 `lastParse` 提供 Worker 状态、解析耗时、重建耗时和几何大小。返回的是诊断快照。
 

@@ -4,6 +4,11 @@
 
 ---
 
+## 未发布
+
+- 首次打开本地 HTML 无需联网。内嵌 Three.js、控件、贴图加载器和 JSZip，避免打开页面或首次导入 ZIP 时因 CDN 不可达而失败。显式 `?cdn=` 参数仍可切换 Three.js 来源。
+- 移除浏览器测试对 CDN 请求的本地代答，新增断网导入 PNG、TGA、DDS 并验证截图像素的回归测试。
+
 ## v1.2.0 — 2026-10-24
 
 - OBJLoader 在独立 Worker 中解析，使用 transfer list 转移输入和几何缓冲区；主线程重建 BufferGeometry，保留多材质分组、平滑状态、顶点颜色、线和点。
